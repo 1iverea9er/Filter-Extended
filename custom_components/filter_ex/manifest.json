@@ -1,7 +1,7 @@
 {
   "domain": "filter_ex",
   "name": "Filter Extended",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "documentation": "https://github.com/1iverea9er/Filter-Extended",
   "dependencies": [],
   "codeowners": ["@1iverea9er"],

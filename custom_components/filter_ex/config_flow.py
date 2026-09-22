@@ -32,17 +32,21 @@ from .const import (
     CONF_FILTER_LOWER_BOUND,
     CONF_FILTER_NAME,
     CONF_FILTER_PRECISION,
+    CONF_FILTER_PROCESS_NOISE,
     CONF_FILTER_RADIUS,
+    CONF_FILTER_SENSOR_PRECISION,
     CONF_FILTER_TIME_CONSTANT,
     CONF_FILTER_UPPER_BOUND,
     CONF_FILTER_WINDOW_SIZE,
     CONF_TIME_SMA_TYPE,
     DEFAULT_FILTER_RADIUS,
     DEFAULT_FILTER_TIME_CONSTANT,
+    DEFAULT_KALMAN_PROCESS_NOISE,
     DEFAULT_NAME,
     DEFAULT_PRECISION,
     DEFAULT_WINDOW_SIZE,
     DOMAIN,
+    FILTER_NAME_KALMAN,
     FILTER_NAME_LOWPASS,
     FILTER_NAME_OUTLIER,
     FILTER_NAME_RANGE,
@@ -53,6 +57,7 @@ from .const import (
 )
 
 FILTERS = [
+    FILTER_NAME_KALMAN,
     FILTER_NAME_LOWPASS,
     FILTER_NAME_OUTLIER,
     FILTER_NAME_RANGE,
@@ -82,6 +87,14 @@ async def validate_options(
         )
     if CONF_FILTER_PRECISION in user_input:
         user_input[CONF_FILTER_PRECISION] = int(user_input[CONF_FILTER_PRECISION])
+    if CONF_FILTER_SENSOR_PRECISION in user_input:
+        user_input[CONF_FILTER_SENSOR_PRECISION] = float(
+            user_input[CONF_FILTER_SENSOR_PRECISION]
+        )
+    if CONF_FILTER_PROCESS_NOISE in user_input:
+        user_input[CONF_FILTER_PROCESS_NOISE] = float(
+            user_input[CONF_FILTER_PROCESS_NOISE]
+        )
 
     handler.parent_handler._async_abort_entries_match({**handler.options, **user_input})  # noqa: SLF001
 
@@ -191,6 +204,19 @@ TIME_THROTTLE_SCHEMA = vol.Schema(
     }
 ).extend(BASE_OPTIONS_SCHEMA)
 
+KALMAN_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_FILTER_SENSOR_PRECISION): NumberSelector(
+            NumberSelectorConfig(min=0, step="any", mode=NumberSelectorMode.BOX)
+        ),
+        vol.Optional(
+            CONF_FILTER_PROCESS_NOISE, default=DEFAULT_KALMAN_PROCESS_NOISE
+        ): NumberSelector(
+            NumberSelectorConfig(min=0, step="any", mode=NumberSelectorMode.BOX)
+        ),
+    }
+).extend(BASE_OPTIONS_SCHEMA)
+
 CONFIG_FLOW = {
     "user": SchemaFlowFormStep(
         schema=DATA_SCHEMA_SETUP,
@@ -213,6 +239,9 @@ CONFIG_FLOW = {
     ),
     "time_throttle": SchemaFlowFormStep(
         schema=TIME_THROTTLE_SCHEMA, validate_user_input=validate_options
+    ),
+    "kalman": SchemaFlowFormStep(
+        schema=KALMAN_SCHEMA, validate_user_input=validate_options
     ),
 }
 OPTIONS_FLOW = {
@@ -237,6 +266,9 @@ OPTIONS_FLOW = {
     ),
     "time_throttle": SchemaFlowFormStep(
         schema=TIME_THROTTLE_SCHEMA, validate_user_input=validate_options
+    ),
+    "kalman": SchemaFlowFormStep(
+        schema=KALMAN_SCHEMA, validate_user_input=validate_options
     ),
 }
 

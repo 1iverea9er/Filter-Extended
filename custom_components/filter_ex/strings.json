@@ -115,6 +115,23 @@
           "entity_id": "[%key:component::filter::config::step::user::data_description::entity_id%]",
           "filter": "[%key:component::filter::config::step::user::data_description::filter%]"
         }
+      },
+      "kalman": {
+        "description": "[%key:component::filter::config::step::outlier::description%]",
+        "data": {
+          "precision": "[%key:component::filter::config::step::outlier::data::precision%]",
+          "sensor_precision": "Sensor precision",
+          "process_noise": "Process noise",
+          "entity_id": "[%key:component::filter::config::step::user::data::entity_id%]",
+          "filter": "[%key:component::filter::config::step::user::data::filter%]"
+        },
+        "data_description": {
+          "precision": "[%key:component::filter::config::step::outlier::data_description::precision%]",
+          "sensor_precision": "Standard deviation of the source sensor's measurement noise. Lower means a more precise sensor, whose readings are trusted more.",
+          "process_noise": "Expected variance of the real value between updates. Higher lets the estimate track changes faster, at the cost of more noise passing through.",
+          "entity_id": "[%key:component::filter::config::step::user::data_description::entity_id%]",
+          "filter": "[%key:component::filter::config::step::user::data_description::filter%]"
+        }
       }
     }
   },
@@ -220,6 +237,23 @@
           "entity_id": "[%key:component::filter::config::step::user::data_description::entity_id%]",
           "filter": "[%key:component::filter::config::step::user::data_description::filter%]"
         }
+      },
+      "kalman": {
+        "description": "[%key:component::filter::config::step::outlier::description%]",
+        "data": {
+          "precision": "[%key:component::filter::config::step::outlier::data::precision%]",
+          "sensor_precision": "[%key:component::filter::config::step::kalman::data::sensor_precision%]",
+          "process_noise": "[%key:component::filter::config::step::kalman::data::process_noise%]",
+          "entity_id": "[%key:component::filter::config::step::user::data::entity_id%]",
+          "filter": "[%key:component::filter::config::step::user::data::filter%]"
+        },
+        "data_description": {
+          "precision": "[%key:component::filter::config::step::outlier::data_description::precision%]",
+          "sensor_precision": "[%key:component::filter::config::step::kalman::data_description::sensor_precision%]",
+          "process_noise": "[%key:component::filter::config::step::kalman::data_description::process_noise%]",
+          "entity_id": "[%key:component::filter::config::step::user::data_description::entity_id%]",
+          "filter": "[%key:component::filter::config::step::user::data_description::filter%]"
+        }
       }
     }
   },
@@ -231,7 +265,8 @@
         "outlier": "Outlier",
         "throttle": "Throttle",
         "time_throttle": "Time throttle",
-        "time_simple_moving_average": "Moving average (time-based)"
+        "time_simple_moving_average": "Moving average (time-based)",
+        "kalman": "Kalman"
       }
     },
     "type": {

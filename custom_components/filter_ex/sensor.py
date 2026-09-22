@@ -59,7 +59,9 @@ from .const import (
     CONF_FILTER_LOWER_BOUND,
     CONF_FILTER_NAME,
     CONF_FILTER_PRECISION,
+    CONF_FILTER_PROCESS_NOISE,
     CONF_FILTER_RADIUS,
+    CONF_FILTER_SENSOR_PRECISION,
     CONF_FILTER_TIME_CONSTANT,
     CONF_FILTER_UPPER_BOUND,
     CONF_FILTER_WINDOW_SIZE,
@@ -67,9 +69,11 @@ from .const import (
     CONF_TIME_SMA_TYPE,
     DEFAULT_FILTER_RADIUS,
     DEFAULT_FILTER_TIME_CONSTANT,
+    DEFAULT_KALMAN_PROCESS_NOISE,
     DEFAULT_PRECISION,
     DEFAULT_WINDOW_SIZE,
     DOMAIN,
+    FILTER_NAME_KALMAN,
     FILTER_NAME_LOWPASS,
     FILTER_NAME_OUTLIER,
     FILTER_NAME_RANGE,
@@ -152,6 +156,16 @@ FILTER_TIME_THROTTLE_SCHEMA = FILTER_SCHEMA.extend(
     }
 )
 
+FILTER_KALMAN_SCHEMA = FILTER_SCHEMA.extend(
+    {
+        vol.Required(CONF_FILTER_NAME): FILTER_NAME_KALMAN,
+        vol.Required(CONF_FILTER_SENSOR_PRECISION): vol.Coerce(float),
+        vol.Optional(
+            CONF_FILTER_PROCESS_NOISE, default=DEFAULT_KALMAN_PROCESS_NOISE
+        ): vol.Coerce(float),
+    }
+)
+
 PLATFORM_SCHEMA = SENSOR_PLATFORM_SCHEMA.extend(
     {
         vol.Required(CONF_ENTITY_ID): vol.Any(
@@ -172,6 +186,7 @@ PLATFORM_SCHEMA = SENSOR_PLATFORM_SCHEMA.extend(
                     FILTER_THROTTLE_SCHEMA,
                     FILTER_TIME_THROTTLE_SCHEMA,
                     FILTER_RANGE_SCHEMA,
+                    FILTER_KALMAN_SCHEMA,
                 )
             ],
         ),
@@ -846,4 +861,75 @@ class TimeThrottleFilter(Filter, SensorEntity):
         else:
             self._skip_processing = True
 
+        return new_state
+
+
+@FILTERS.register(FILTER_NAME_KALMAN)
+class KalmanFilter(Filter, SensorEntity):
+    """BASIC 1-D Kalman Filter.
+
+    Smooths a noisy sensor reading using a constant-value process model.
+    Each new measurement is blended with the filter's current estimate,
+    weighted by how much each is trusted: the sensor's own noise level
+    (`sensor_precision`) versus how much the underlying value is expected
+    to drift between updates (`process_noise`).
+    """
+
+    def __init__(
+        self,
+        *,
+        entity: str,
+        sensor_precision: float,
+        process_noise: float = DEFAULT_KALMAN_PROCESS_NOISE,
+        precision: int | None = None,
+    ) -> None:
+        """Initialize Filter.
+
+        :param sensor_precision: standard deviation of the source sensor's
+            measurement noise. A smaller value means a more precise/trusted
+            sensor, so the filter follows new readings more closely; a
+            larger value means a noisier sensor, so the filter smooths
+            more aggressively.
+        :param process_noise: expected variance of the real-world value
+            between updates. Higher values let the estimate track genuine
+            changes faster, at the cost of letting more noise through.
+        """
+        super().__init__(
+            FILTER_NAME_KALMAN, DEFAULT_WINDOW_SIZE, precision=precision, entity=entity
+        )
+        self._measurement_variance = sensor_precision**2
+        self._process_variance = process_noise
+        self._estimate: float | None = None
+        self._estimate_covariance = self._measurement_variance
+
+    def reset(self) -> None:
+        """Reset filter state."""
+        super().reset()
+        self._estimate = None
+        self._estimate_covariance = self._measurement_variance
+
+    def _filter_state(self, new_state: FilterState) -> FilterState:
+        """Implement the Kalman filter."""
+
+        # We can cast safely here thanks to self._only_numbers = True
+        new_state_value = cast(float, new_state.state)
+
+        if self._estimate is None:
+            # First sample: seed the estimate directly from the measurement.
+            self._estimate = new_state_value
+            return new_state
+
+        # Prediction: the estimate itself does not change (constant-value
+        # model), but its uncertainty grows by the process noise.
+        predicted_covariance = self._estimate_covariance + self._process_variance
+
+        # Update: blend the prediction with the new measurement, weighted
+        # by the Kalman gain.
+        kalman_gain = predicted_covariance / (
+            predicted_covariance + self._measurement_variance
+        )
+        self._estimate += kalman_gain * (new_state_value - self._estimate)
+        self._estimate_covariance = (1 - kalman_gain) * predicted_covariance
+
+        new_state.state = self._estimate
         return new_state
