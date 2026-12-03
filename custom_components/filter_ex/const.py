@@ -8,6 +8,7 @@ PLATFORMS = [Platform.SENSOR]
 CONF_INDEX = "index"
 
 FILTER_NAME_RANGE = "range"
+FILTER_NAME_KALMAN = "kalman"
 FILTER_NAME_LOWPASS = "lowpass"
 FILTER_NAME_OUTLIER = "outlier"
 FILTER_NAME_THROTTLE = "throttle"
@@ -22,6 +23,8 @@ CONF_FILTER_RADIUS = "radius"
 CONF_FILTER_TIME_CONSTANT = "time_constant"
 CONF_FILTER_LOWER_BOUND = "lower_bound"
 CONF_FILTER_UPPER_BOUND = "upper_bound"
+CONF_SENSOR_ACCURACY = "sensor_accuracy"
+CONF_PROCESS_NOISE = "process_noise"
 CONF_TIME_SMA_TYPE = "type"
 
 TIME_SMA_LAST = "last"

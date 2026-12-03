@@ -12,6 +12,7 @@ from homeassistant.const import CONF_ENTITY_ID, CONF_NAME
 from homeassistant.helpers.schema_config_entry_flow import (
     SchemaCommonFlowHandler,
     SchemaConfigFlowHandler,
+    SchemaFlowError,
     SchemaFlowFormStep,
 )
 from homeassistant.helpers.selector import (
@@ -36,6 +37,8 @@ from .const import (
     CONF_FILTER_TIME_CONSTANT,
     CONF_FILTER_UPPER_BOUND,
     CONF_FILTER_WINDOW_SIZE,
+    CONF_PROCESS_NOISE,
+    CONF_SENSOR_ACCURACY,
     CONF_TIME_SMA_TYPE,
     DEFAULT_FILTER_RADIUS,
     DEFAULT_FILTER_TIME_CONSTANT,
@@ -43,6 +46,7 @@ from .const import (
     DEFAULT_PRECISION,
     DEFAULT_WINDOW_SIZE,
     DOMAIN,
+    FILTER_NAME_KALMAN,
     FILTER_NAME_LOWPASS,
     FILTER_NAME_OUTLIER,
     FILTER_NAME_RANGE,
@@ -51,8 +55,10 @@ from .const import (
     FILTER_NAME_TIME_THROTTLE,
     TIME_SMA_LAST,
 )
+from .sensor import validate_process_noise, validate_sensor_accuracy
 
 FILTERS = [
+    FILTER_NAME_KALMAN,
     FILTER_NAME_LOWPASS,
     FILTER_NAME_OUTLIER,
     FILTER_NAME_RANGE,
@@ -86,6 +92,22 @@ async def validate_options(
     handler.parent_handler._async_abort_entries_match({**handler.options, **user_input})  # noqa: SLF001
 
     return user_input
+
+
+async def validate_kalman_options(
+    handler: SchemaCommonFlowHandler, user_input: dict[str, Any]
+) -> dict[str, Any]:
+    """Validate Kalman noise parameters before saving the options."""
+    try:
+        validate_sensor_accuracy(user_input[CONF_SENSOR_ACCURACY])
+    except vol.Invalid as err:
+        raise SchemaFlowError("invalid_sensor_accuracy") from err
+    if CONF_PROCESS_NOISE in user_input:
+        try:
+            validate_process_noise(user_input[CONF_PROCESS_NOISE])
+        except vol.Invalid as err:
+            raise SchemaFlowError("invalid_process_noise") from err
+    return await validate_options(handler, user_input)
 
 
 DATA_SCHEMA_SETUP = vol.Schema(
@@ -147,6 +169,17 @@ LOWPASS_SCHEMA = vol.Schema(
     }
 ).extend(BASE_OPTIONS_SCHEMA)
 
+KALMAN_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_SENSOR_ACCURACY): NumberSelector(
+            NumberSelectorConfig(min=0, step="any", mode=NumberSelectorMode.BOX)
+        ),
+        vol.Optional(CONF_PROCESS_NOISE): NumberSelector(
+            NumberSelectorConfig(min=0, step="any", mode=NumberSelectorMode.BOX)
+        ),
+    }
+).extend(BASE_OPTIONS_SCHEMA)
+
 RANGE_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_FILTER_LOWER_BOUND): NumberSelector(
@@ -196,6 +229,9 @@ CONFIG_FLOW = {
         schema=DATA_SCHEMA_SETUP,
         next_step=get_next_step,
     ),
+    FILTER_NAME_KALMAN: SchemaFlowFormStep(
+        schema=KALMAN_SCHEMA, validate_user_input=validate_kalman_options
+    ),
     "lowpass": SchemaFlowFormStep(
         schema=LOWPASS_SCHEMA, validate_user_input=validate_options
     ),
@@ -219,6 +255,9 @@ OPTIONS_FLOW = {
     "init": SchemaFlowFormStep(
         schema=None,
         next_step=get_next_step,
+    ),
+    FILTER_NAME_KALMAN: SchemaFlowFormStep(
+        schema=KALMAN_SCHEMA, validate_user_input=validate_kalman_options
     ),
     "lowpass": SchemaFlowFormStep(
         schema=LOWPASS_SCHEMA, validate_user_input=validate_options

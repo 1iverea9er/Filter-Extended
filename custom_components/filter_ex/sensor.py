@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
 import logging
+from math import isfinite
 from numbers import Number
 import statistics
 from typing import Any, cast
@@ -64,12 +65,15 @@ from .const import (
     CONF_FILTER_UPPER_BOUND,
     CONF_FILTER_WINDOW_SIZE,
     CONF_FILTERS,
+    CONF_PROCESS_NOISE,
+    CONF_SENSOR_ACCURACY,
     CONF_TIME_SMA_TYPE,
     DEFAULT_FILTER_RADIUS,
     DEFAULT_FILTER_TIME_CONSTANT,
     DEFAULT_PRECISION,
     DEFAULT_WINDOW_SIZE,
     DOMAIN,
+    FILTER_NAME_KALMAN,
     FILTER_NAME_LOWPASS,
     FILTER_NAME_OUTLIER,
     FILTER_NAME_RANGE,
@@ -152,6 +156,35 @@ FILTER_TIME_THROTTLE_SCHEMA = FILTER_SCHEMA.extend(
     }
 )
 
+
+def validate_sensor_accuracy(value: float) -> float:
+    """Require a positive accuracy with a representable measurement variance."""
+    variance = value * value
+    if not isfinite(variance) or value <= 0 or variance == 0:
+        raise vol.Invalid("sensor_accuracy must be positive with a finite, nonzero square")
+    return value
+
+
+def validate_process_noise(value: float) -> float:
+    """Require a finite, nonnegative process variance."""
+    if not isfinite(value) or value < 0:
+        raise vol.Invalid("process_noise must be finite and nonnegative")
+    return value
+
+
+FILTER_KALMAN_SCHEMA = FILTER_SCHEMA.extend(
+    {
+        vol.Required(CONF_FILTER_NAME): FILTER_NAME_KALMAN,
+        vol.Required(CONF_SENSOR_ACCURACY): vol.All(
+            vol.Coerce(float), validate_sensor_accuracy
+        ),
+        vol.Optional(CONF_PROCESS_NOISE): vol.All(
+            vol.Coerce(float), validate_process_noise
+        ),
+    }
+)
+
+
 PLATFORM_SCHEMA = SENSOR_PLATFORM_SCHEMA.extend(
     {
         vol.Required(CONF_ENTITY_ID): vol.Any(
@@ -168,6 +201,7 @@ PLATFORM_SCHEMA = SENSOR_PLATFORM_SCHEMA.extend(
                 vol.Any(
                     FILTER_OUTLIER_SCHEMA,
                     FILTER_LOWPASS_SCHEMA,
+                    FILTER_KALMAN_SCHEMA,
                     FILTER_TIME_SMA_SCHEMA,
                     FILTER_THROTTLE_SCHEMA,
                     FILTER_TIME_THROTTLE_SCHEMA,
@@ -225,7 +259,7 @@ async def async_setup_entry(
         FILTERS[filter_config.pop(CONF_FILTER_NAME)](entity=entity_id, **filter_config)
     ]
 
-    async_add_entities([SensorFilter(name, entry.entry_id, entity_id, filters)])
+    async_add_entities([SensorFilter(name, entry.entry_id, entity_id, filters, {})])
 
 
 
@@ -302,10 +336,15 @@ class SensorFilter(SensorEntity):
         self._last_update = last_updated
         self._attr_available = True
 
-        temp_state = _State(last_updated, new_state.state)
+        unit = new_state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+        unit_changed = self._attr_native_unit_of_measurement != unit
+        temp_state = _State(last_updated, new_state.state, forced=forced)
 
         try:
             for filt in self._filters:
+                # A Kalman estimate must start over in the new units.
+                if unit_changed and isinstance(filt, KalmanFilter):
+                    filt.reset()
                 filtered_state = filt.filter_state(copy(temp_state))
                 _LOGGER.debug(
                     "%s(%s=%s)%s -> %s",
@@ -334,14 +373,11 @@ class SensorFilter(SensorEntity):
         self._attr_state_class = new_state.attributes.get(ATTR_STATE_CLASS)
 
         # Reset filters if unit changed
-        if self._attr_native_unit_of_measurement != new_state.attributes.get(
-            ATTR_UNIT_OF_MEASUREMENT
-        ):
+        if unit_changed:
             for filt in self._filters:
-                filt.reset()
-            self._attr_native_unit_of_measurement = new_state.attributes.get(
-                ATTR_UNIT_OF_MEASUREMENT
-            )
+                if not isinstance(filt, KalmanFilter):
+                    filt.reset()
+            self._attr_native_unit_of_measurement = unit
 
         if update_ha:
             if forced:
@@ -463,6 +499,12 @@ class SensorFilter(SensorEntity):
                 )
             )
 
+            if self._last_update is None and any(
+                isinstance(filt, KalmanFilter) for filt in self._filters
+            ):
+                if (state := hass.states.get(self._entity)) is not None:
+                    self._update_filter_sensor_state(state)
+
         self.async_on_remove(async_at_started(self.hass, _async_hass_started))
 
     # ----------------------------------------------------------
@@ -492,6 +534,7 @@ class FilterState:
     def __init__(self, state: _State) -> None:
         """Initialize with HA State object."""
         self.timestamp = state.last_updated
+        self.forced = state.forced
         try:
             self.state = float(state.state)
         except ValueError:
@@ -522,6 +565,7 @@ class _State:
 
     last_updated: datetime
     state: str | float | int
+    forced: bool = False
 
 
 class Filter:
@@ -734,6 +778,53 @@ class LowPassFilter(Filter, SensorEntity):
         new_state_value = cast(float, new_state.state)
         new_state.state = prev_weight * prev_state_value + new_weight * new_state_value
 
+        return new_state
+
+
+@FILTERS.register(FILTER_NAME_KALMAN)
+class KalmanFilter(Filter):
+    """Estimate a numeric signal with a scalar random-walk model."""
+
+    def __init__(
+        self,
+        *,
+        entity: str,
+        sensor_accuracy: float,
+        process_noise: float | None = None,
+        precision: int = DEFAULT_PRECISION,
+    ) -> None:
+        """Initialize the filter and its noise variances."""
+        super().__init__(FILTER_NAME_KALMAN, 0, entity=entity, precision=precision)
+        self._measurement_noise = sensor_accuracy * sensor_accuracy
+        self._process_noise = (
+            0.01 * self._measurement_noise if process_noise is None else process_noise
+        )
+        self._estimate: float | None = None
+        self._variance = self._measurement_noise
+
+    def reset(self) -> None:
+        """Clear the estimate and restore the initial uncertainty."""
+        super().reset()
+        self._estimate = None
+        self._variance = self._measurement_noise
+
+    def _filter_state(self, new_state: FilterState) -> FilterState:
+        """Update the estimate using an independent measurement."""
+        measurement = cast(float, new_state.state)
+        if not isfinite(measurement):
+            raise ValueError("Kalman filter requires a finite measurement")
+
+        if self._estimate is None:
+            self._estimate = measurement
+        elif not new_state.forced:
+            # Scale the variances before addition to avoid overflow in the gain.
+            scale = max(self._measurement_noise, self._variance, self._process_noise)
+            predicted = self._variance / scale + self._process_noise / scale
+            gain = predicted / (predicted + self._measurement_noise / scale)
+            self._estimate = (1 - gain) * self._estimate + gain * measurement
+            self._variance = gain * self._measurement_noise
+
+        new_state.state = self._estimate
         return new_state
 
 
