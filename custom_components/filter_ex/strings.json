@@ -1,6 +1,10 @@
 {
   "title": "Filter",
   "config": {
+    "error": {
+      "invalid_sensor_accuracy": "Enter a positive sensor accuracy with a finite, nonzero square.",
+      "invalid_process_noise": "Enter a finite process noise of zero or greater."
+    },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_account%]"
     },
@@ -16,6 +20,20 @@
           "name": "Name for the created entity.",
           "entity_id": "Entity to filter from.",
           "filter": "Select filter to configure."
+        }
+      },
+      "kalman": {
+        "data": {
+          "sensor_accuracy": "Sensor accuracy",
+          "process_noise": "Process noise",
+          "precision": "Precision",
+          "entity_id": "Entity",
+          "filter": "Filter"
+        },
+        "data_description": {
+          "sensor_accuracy": "Positive datasheet accuracy in the source sensor's units.",
+          "process_noise": "Variance of signal changes per measurement. Defaults to 1% of sensor accuracy squared.",
+          "precision": "Number of decimal places in the output."
         }
       },
       "outlier": {
@@ -119,10 +137,28 @@
     }
   },
   "options": {
+    "error": {
+      "invalid_sensor_accuracy": "Enter a positive sensor accuracy with a finite, nonzero square.",
+      "invalid_process_noise": "Enter a finite process noise of zero or greater."
+    },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_account%]"
     },
     "step": {
+      "kalman": {
+        "data": {
+          "sensor_accuracy": "Sensor accuracy",
+          "process_noise": "Process noise",
+          "precision": "Precision",
+          "entity_id": "Entity",
+          "filter": "Filter"
+        },
+        "data_description": {
+          "sensor_accuracy": "Positive datasheet accuracy in the source sensor's units.",
+          "process_noise": "Variance of signal changes per measurement. Defaults to 1% of sensor accuracy squared.",
+          "precision": "Number of decimal places in the output."
+        }
+      },
       "outlier": {
         "description": "[%key:component::filter::config::step::outlier::description%]",
         "data": {
@@ -228,6 +264,7 @@
       "options": {
         "range": "Range",
         "lowpass": "Lowpass",
+        "kalman": "Kalman",
         "outlier": "Outlier",
         "throttle": "Throttle",
         "time_throttle": "Time throttle",

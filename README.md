@@ -38,3 +38,34 @@ sensor:
       - filter: time_simple_moving_average
         window_size: "01:00" # "hh:mm"
         precision: 2
+```
+
+### Kalman filter
+
+Use `kalman` in the same `filters` list as the other filters:
+
+```yaml
+sensor:
+  - platform: filter_ex
+    name: "Temperature estimated"
+    entity_id: sensor.temperature_source
+    filters:
+      - filter: kalman
+        sensor_accuracy: 0.5
+```
+
+- `sensor_accuracy` is required. Enter the positive accuracy from the datasheet
+  in the source sensor's units. For ±0.5 °C, enter `0.5`. The filter treats this
+  value as an estimate of the measurement standard deviation and uses its square
+  as the measurement variance. Smoothing does not correct a systematic offset.
+- `process_noise` is optional. It is the variance of changes in the underlying
+  signal per measurement, in squared sensor units. The default is
+  `0.01 × sensor_accuracy²`. A higher value tracks changes faster. A lower value
+  smooths more. Zero models a constant signal.
+- `precision` is optional and defaults to `2`. It rounds the output while the
+  internal estimate keeps its full precision.
+
+The first valid reading initializes the estimate. The filter advances once per
+source update, so the response in seconds depends on the update frequency.
+Forced refreshes from `max_sub_interval` reuse the last estimate without counting
+the same reading again.
